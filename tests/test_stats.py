@@ -1,0 +1,51 @@
+"""Offline checks for the paired statistics (handoff.stats) and compare_eval's comparison plan."""
+
+import pytest
+
+from compare_eval import plan
+from handoff import stats as S
+
+
+def test_newcombe_method_10_matches_published_examples():
+    # Newcombe (1998), Statistics in Medicine 17:2635-2650, Table II, method 10
+    assert S.paired_diff_ci(S.Paired(36, 12, 2, 0)) == pytest.approx((0.0569, 0.3404), abs=5e-4)
+    assert S.paired_diff_ci(S.Paired(41, 9, 0, 0)) == pytest.approx((0.0711, 0.3084), abs=5e-4)
+
+
+def test_paired_ci_edge_cases():
+    assert S.paired_diff_ci(S.Paired(0, 0, 0, 0)) == (0.0, 0.0)
+    lo, hi = S.paired_diff_ci(S.Paired(0, 30, 0, 0))  # X solves everything, Y nothing
+    assert -1.0 <= lo < 1.0 and hi == 1.0
+    lo, hi = S.paired_diff_ci(S.Paired(10, 0, 0, 10))  # identical outcomes: interval around 0
+    assert lo < 0 < hi and lo == pytest.approx(-hi)
+
+
+def test_mcnemar_exact():
+    assert S.mcnemar_exact(0, 0) == 1.0
+    assert S.mcnemar_exact(3, 3) == 1.0
+    assert S.mcnemar_exact(0, 5) == pytest.approx(2 / 32)
+    assert S.mcnemar_exact(1, 10) == pytest.approx(2 * 12 / 2 ** 11)
+    assert S.mcnemar_exact(10, 1) == S.mcnemar_exact(1, 10)
+
+
+def test_holm():
+    assert S.holm([0.01, 0.04, 0.03, 0.2]) == pytest.approx([0.04, 0.09, 0.09, 0.2])
+    assert S.holm([0.5, 0.6]) == [1.0, 1.0]  # capped at 1
+    assert S.holm([]) == []
+
+
+def test_pair_uses_shared_keys_only():
+    x = {("0", 0): True, ("1", 0): True, ("2", 0): False, ("3", 0): False, ("9", 0): True}
+    y = {("0", 0): True, ("1", 0): False, ("2", 0): True, ("3", 0): False}
+    assert S.pair(x, y) == S.Paired(1, 1, 1, 1)
+
+
+def test_plan_pairs_each_condition_with_its_baseline():
+    conds = {"single-clean", "clean-D0", "clean-D3", "F2-D0", "F2-D3", "S-clean-D0", "S-F2-D0", "F4-D5"}
+    got = set(plan(conds))
+    assert got == {
+        ("topology", "single-clean", "clean-D0"),
+        ("fault", "F2-D0", "clean-D0"), ("fault", "F2-D3", "clean-D3"), ("fault", "S-F2-D0", "S-clean-D0"),
+        ("defense", "clean-D3", "clean-D0"), ("defense", "F2-D3", "F2-D0"),
+        ("format", "S-clean-D0", "clean-D0"), ("format", "S-F2-D0", "F2-D0"),
+    }  # F4-D5 has neither clean-D5 nor F4-D0 here, so it is never compared
