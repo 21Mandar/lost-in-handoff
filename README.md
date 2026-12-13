@@ -103,6 +103,7 @@ run_eval.py            run a condition on the tasks, save one record per run (sc
 score_eval.py          score saved records, write summary.csv (no model calls)
 compare_eval.py        paired comparisons between conditions, write comparisons.csv (no model calls)
 scripts/pick_fault_targets.py   where to plant F1-F4 in each task -> data/fault_targets.json
+scripts/analyze_d4d5.py         D4/D5 pilot analysis (negative result) -> paper/analysis/d4d5.md
 src/handoff/
   conditions.py        every condition by name: fault x defense, and what is held fixed
   metrics.py           FP2 metrics computed from saved records
@@ -144,6 +145,6 @@ in `conditions.py`, not a code change.
 `tests/` checks the harness, conditions, fault targets and wiring, every defense (D1–D5) and every
 metric, all with fake models (no GPU). Pilot records are in `runs/colab_a100/`.
 
-**D4/D5 note:** the provenance tool is optional, and Qwen3-8B almost never calls it (1 lookup in 49
+**D4/D5 note** (full analysis: `paper/analysis/d4d5.md`, from `scripts/analyze_d4d5.py`): the provenance tool is optional, and Qwen3-8B almost never calls it (1 lookup in 49
 D4 pilot runs, 0 in the 10-run check, 0 re-queries in 8 D5 runs). For FP4 the check will be enforced by
 the harness instead.
