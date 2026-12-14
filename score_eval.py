@@ -59,6 +59,13 @@ def main() -> None:
             lost = [M.lost_correct_write(r) for r in runs if M.lost_correct_write(r) is not None]
             row.update(verifier_blocks=sum(r.get("usage", {}).get("verifier_blocks", 0) for r in runs),
                        correct_writes_blocked=sum(ob), lost_correct_write=pct(sum(lost), len(lost)))
+        if row["condition"].endswith("-D2R"):
+            row["recovery_offers"] = sum(
+                r.get("usage", {}).get("recovery_offers", 0) for r in runs
+            )
+            row["evidence_missing"] = sum(
+                r.get("usage", {}).get("evidence_missing", 0) for r in runs
+            )
         looks = [M.provenance_lookups(r) for r in runs if M.provenance_lookups(r) is not None]
         if looks:  # D4/D5: was the lookup tool used at all?
             tagged = [M.tagged_handoff(r) for r in runs if M.tagged_handoff(r) is not None]
@@ -93,7 +100,7 @@ def main() -> None:
 
     cols = ["condition", "runs", "errors", "solved", "success", "ci_low", "ci_high", "mean_seconds",
             "mean_tokens", "mean_llm_calls", "mean_tool_calls", "truncated_calls", "verifier_blocks",
-            "correct_writes_blocked", "lost_correct_write", "lookup_runs",
+            "recovery_offers", "evidence_missing","correct_writes_blocked", "lost_correct_write", "lookup_runs",
             "mean_lookups", "mean_requeries", "tagged_handoffs", "no_target",
             "fault_fired", "passed_on", "wrong_value_write", "fault_induced_failure", "detected",
             "detected_without_requery", *M.SIGNALS, "verifier_blocked_planted"]
