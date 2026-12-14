@@ -152,5 +152,5 @@ in `conditions.py`, not a code change.
 metric, all with fake models (no GPU). Pilot records are in `runs/colab_a100/`.
 
 **D4/D5 note** (full analysis: `paper/analysis/d4d5.md`, from `scripts/analyze_d4d5.py`): the provenance tool is optional, and Qwen3-8B almost never calls it (1 lookup in 49
-D4 pilot runs, 0 in the 10-run check, 0 re-queries in 8 D5 runs). For FP4 the check will be enforced by
-the harness instead.
+D4 pilot runs, 0 in the 10-run check). D5 is not reported: no D5 run records were kept. For FP4 the
+check will be enforced by the harness instead.
