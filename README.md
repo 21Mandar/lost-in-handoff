@@ -69,6 +69,8 @@ format are the same in every condition; only the fault and the defense change.
 .venv/bin/python score_eval.py runs/qwen3-8b                       # metric summaries, no model calls
 .venv/bin/python score_eval.py runs/colab_a100/pilot/qwen3-8b      # the FP3 pilot (26 conditions)
 .venv/bin/python score_eval.py runs/colab_a100/d4_check/qwen3-8b   # clean-D4 check after PR #9
+.venv/bin/python compare_eval.py runs/delta/fp4/qwen3-8b runs/delta/fp4/qwen3-14b  # paired McNemar tests
+.venv/bin/python make_figures.py runs/delta/fp4/qwen3-8b runs/delta/fp4/qwen3-14b  # paper/ tables + figures
 .venv/bin/python -m pytest                                  # offline tests
 ```
 
@@ -79,6 +81,12 @@ handoff and tool call (with any injected fault), token usage, timing and the fin
 `score_eval.py` recomputes success by replaying each run's logged writes against τ²-bench's gold
 replay, then prints and saves `summary.csv` per condition. All 31 conditions are built; a
 condition marked not built in `conditions.py` would be refused with its owner's name.
+`compare_eval.py` compares conditions task by task (every FP4 condition runs the same tasks): exact
+McNemar test, Newcombe 95% interval for the success-rate difference, Holm adjustment within each
+family (topology, fault, defense, handoff format, model), written to `comparisons.csv`.
+`make_figures.py` turns `summary.csv` and `comparisons.csv` into the paper's tables (`paper/tables/`,
+LaTeX and Markdown) and figures (`paper/figures/`, PDF and PNG). It rescores nothing, so run
+`score_eval.py` and `compare_eval.py` first. It needs matplotlib: `uv pip install -e ".[figures]"`.
 
 Faults are planted where `data/fault_targets.json` says, written by
 `scripts/pick_fault_targets.py` from each task's gold actions (no model calls). F1–F3 change the
@@ -97,7 +105,10 @@ runs a single ticket and prints its handoffs, for debugging.
 ```
 run_eval.py            run a condition on the tasks, save one record per run (scores nothing)
 score_eval.py          score saved records, write summary.csv (no model calls)
+compare_eval.py        paired comparisons between conditions, write comparisons.csv (no model calls)
+make_figures.py        the paper's tables and figures -> paper/ (from summary.csv, comparisons.csv)
 scripts/pick_fault_targets.py   where to plant F1-F4 in each task -> data/fault_targets.json
+scripts/analyze_d4d5.py         D4/D5 pilot analysis (negative result) -> paper/analysis/d4d5.md
 src/handoff/
   conditions.py        every condition by name: fault x defense, and what is held fixed
   metrics.py           FP2 metrics computed from saved records
@@ -139,6 +150,6 @@ in `conditions.py`, not a code change.
 `tests/` checks the harness, conditions, fault targets and wiring, every defense (D1–D5) and every
 metric, all with fake models (no GPU). Pilot records are in `runs/colab_a100/`.
 
-**D4/D5 note:** the provenance tool is optional, and Qwen3-8B almost never calls it (1 lookup in 49
+**D4/D5 note** (full analysis: `paper/analysis/d4d5.md`, from `scripts/analyze_d4d5.py`): the provenance tool is optional, and Qwen3-8B almost never calls it (1 lookup in 49
 D4 pilot runs, 0 in the 10-run check, 0 re-queries in 8 D5 runs). For FP4 the check will be enforced by
 the harness instead.

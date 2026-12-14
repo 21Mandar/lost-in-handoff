@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+figures = ["matplotlib>=3.8"]  # paper tables and figures (make_figures.py), not needed for runs
 
 [tool.uv.sources]
 tau2 = { path = "vendor/tau2-bench", editable = true }
