@@ -281,6 +281,11 @@ def _execute(agent: str, tc: dict, tools: list[str], env: ToolEnv, cfg: RunConfi
     return f"[call #{env.log[-1].step}] {out}" if cfg.provenance else out
 
 
+# D2R: starts the evidence part of a block message. Everything before it is the verifier's own reason;
+# metrics.block_reason cuts here, so the evidence text never counts as the verifier naming a value.
+EVIDENCE_MARKER = "Evidence (call #"
+
+
 def _recovery_feedback(rejection: str, tool: str, env: ToolEnv, cfg: RunConfig,
                        usage: Usage, offers_by_tool: dict[str, int]) -> str:
     reason, *citation = re.split(r"\s*\|\s*EVIDENCE\s*:\s*", rejection, maxsplit=1, flags=re.IGNORECASE)
@@ -300,7 +305,7 @@ def _recovery_feedback(rejection: str, tool: str, env: ToolEnv, cfg: RunConfig,
     offers_by_tool[tool] = offers + 1
     usage.recovery_offers += 1
     return (f"{blocked} "
-            f"Evidence (call #{record.step}): {record.output}. "
+            f"{EVIDENCE_MARKER}{record.step}): {record.output}. "
             "Fix the action using this evidence, or explain why it cannot be done.")
 
 

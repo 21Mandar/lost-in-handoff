@@ -201,3 +201,30 @@ def test_passed_on_reads_only_the_handoff_to_the_executor():
 def test_passed_on_not_for_f4_or_clean_runs():
     assert M.passed_on(_rec("F4-D0", "0")) is None  # the handoff is edited: passed on by construction
     assert M.passed_on(_rec("clean-D0", "0")) is None
+
+
+# ---------------------------------------------------------------- D2R block messages
+def _with_d2r_evidence(r: dict, reason: str) -> dict:
+    """F4-D2 task 0 with its first block rewritten as a D2R block quoting researcher call #2,
+    whose output holds the true item ID."""
+    from handoff.agents import EVIDENCE_MARKER
+    r = copy.deepcopy(r)
+    src = next(x for x in r["state"]["tool_log"] if x["step"] == 2)
+    block = next(m for m in _executor(r) if m.get("role") == "tool" and m["content"].startswith(M.BLOCK_PREFIX))
+    block["content"] = (f"{M.BLOCK_PREFIX}: {reason}. {EVIDENCE_MARKER}2): {src['output']}. "
+                        "Fix the action using this evidence, or explain why it cannot be done.")
+    return r
+
+
+def test_d2r_quoted_evidence_is_not_the_verifier_naming_the_value():
+    r = _rec("F4-D2", "0")
+    true = fault_targets("0", "F4")["true_value"]
+    edited = _with_d2r_evidence(r, "Invalid item ID for the keyboard exchange")
+    assert true in json.dumps(_executor(edited))  # the evidence carries the true ID
+    assert M.detection_signals(edited)["verifier_named"] is False
+
+
+def test_d2r_reason_naming_the_value_still_counts():
+    false = fault_targets("0", "F4")["false_value"]
+    edited = _with_d2r_evidence(_rec("F4-D2", "0"), f"item {false} is not in the order")
+    assert M.detection_signals(edited)["verifier_named"] is True

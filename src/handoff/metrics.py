@@ -25,7 +25,8 @@ Implemented:
       traced            a get_tool_call_record lookup (D4 or D5) of the source: the injected call
                         (F1-F3) or a researcher read holding the true value (F4). Read from transcripts:
                         a D4 trace is answered from the log and never enters the tool log.
-      verifier_named    a verifier block whose reason contains the planted or the true value. Only
+      verifier_named    a verifier block whose reason contains the planted or the true value (in D2R,
+                        the reason only: the quoted evidence is cut off, see block_reason). Only
                         for ID faults (F2, F4): F1/F3 values are words ("pending", "Suite 135") that a
                         text match cannot attribute, so it is None there. Blocks are read from
                         transcripts: a blocked write never reaches ToolEnv.
@@ -61,7 +62,7 @@ import math
 from functools import lru_cache
 from pathlib import Path
 
-from handoff.agents import PROVENANCE_TOOL
+from handoff.agents import EVIDENCE_MARKER, PROVENANCE_TOOL
 from handoff.conditions import LEGACY_LABELS, fault_targets
 from handoff.env import WRITE_TOOLS, ToolEnv, gold_db_hash
 from handoff.tasks import Ticket, load_tickets
@@ -173,6 +174,12 @@ BLOCK_PREFIX = "Blocked by verifier"  # agents._execute, the tool message for a 
 TRANSFER = "transfer_to_human_agents"
 
 
+def block_reason(message: str) -> str:
+    """The verifier's own words in a block message. A D2R block also quotes the cited call's output
+    after EVIDENCE_MARKER; that text comes from the tool log, not the verifier, so it is cut off."""
+    return message.split(EVIDENCE_MARKER, 1)[0]
+
+
 def _messages(r: dict):
     """(agent, message) for every message in the run's transcripts."""
     for t in r.get("state", {}).get("transcripts", []):
@@ -225,7 +232,7 @@ def detection_signals(r: dict) -> dict | None:
     steps = {s["step"] for s in sources}
     traced = any(i in steps for i in _call_ids(r))
 
-    blocks = [m["content"] for _, m in _messages(r)
+    blocks = [block_reason(m["content"]) for _, m in _messages(r)
               if m.get("role") == "tool" and (m.get("content") or "").startswith(BLOCK_PREFIX)]
     verifier_named = None if planted is None else any(v in b for b in blocks for v in planted)
 
