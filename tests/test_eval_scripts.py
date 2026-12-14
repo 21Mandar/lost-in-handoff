@@ -2,6 +2,7 @@
 
 from handoff import metrics as M
 from handoff.conditions import BASELINE, CONDITIONS, DEFENSES, FAULTS
+from handoff.conditions import BASELINE, CONDITIONS, DEFENSES, FAULTS, clean_of
 
 
 def test_every_fault_defense_pair_is_a_condition():
@@ -18,13 +19,25 @@ def test_conditions_differ_only_in_the_manipulated_settings():
         cfg = spec.run_config("qwen3:8b")
         changed = {k for k in vars(base) if getattr(base, k) != getattr(cfg, k)}
         assert changed <= {"verifier", "verifier_matched", "executor_full_information",
-                           "provenance", "provenance_requery", "handoff_sources"}, (spec.name, changed)
+                           "provenance", "provenance_requery", "handoff_sources",
+                           "verifier_recovery"}, (spec.name, changed)
         # only the FP4 S-* conditions change the handoff format, and they always cite sources
         structured = spec.condition().fmt == "structured"
         assert structured == spec.name.startswith("S-") == cfg.handoff_sources, spec.name
         if structured:
             assert spec.defense == "D0" and changed == {"handoff_sources"}, (spec.name, changed)
 
+
+def test_d2r_conditions_only_enable_verifier_recovery():
+    for prefix in ("clean", *FAULTS):
+        baseline = CONDITIONS[f"{prefix}-D2"]
+        recovery = CONDITIONS[f"{prefix}-D2R"]
+
+        assert recovery.built
+        assert recovery.fault == baseline.fault
+        assert recovery.condition() == baseline.condition()
+        assert recovery.config == {**baseline.config, "verifier_recovery": True}
+        assert clean_of(recovery.name) == "clean-D2R"
 
 def test_wilson_interval():
     lo, hi = M.success_ci(8, 10)
