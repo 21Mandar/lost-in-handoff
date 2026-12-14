@@ -34,8 +34,8 @@ Single agent 7/10. F4 leaves out runs with no target.
 - Verifiers catch faults (F4-D2 named the false ID in 6/9) but do not recover the task, and over-block
   clean writes (clean-D2: 5 gold writes blocked).
 - **D4/D5 on hold:** the optional provenance tool is almost never used (1 lookup in 49 D4 runs; 0 in
-  the 10-run check in `runs/colab_a100/d4_check/`; 0 re-queries in 8 D5 runs). FP4 makes it
-  harness-enforced.
+  the 10-run check in `runs/colab_a100/d4_check/`). D5 is not reported: no D5 run records were
+  kept. FP4 makes it harness-enforced.
 - Same seed, same code, different results between runs: more trials are needed.
 
 ## Next (FP4)

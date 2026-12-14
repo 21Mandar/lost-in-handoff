@@ -25,7 +25,8 @@ Implemented:
       traced            a get_tool_call_record lookup (D4 or D5) of the source: the injected call
                         (F1-F3) or a researcher read holding the true value (F4). Read from transcripts:
                         a D4 trace is answered from the log and never enters the tool log.
-      verifier_named    a verifier block whose reason contains the planted or the true value. Only
+      verifier_named    a verifier block whose reason contains the planted or the true value (in D2R,
+                        the reason only: the quoted evidence is cut off, see block_reason). Only
                         for ID faults (F2, F4): F1/F3 values are words ("pending", "Suite 135") that a
                         text match cannot attribute, so it is None there. Blocks are read from
                         transcripts: a blocked write never reaches ToolEnv.
@@ -52,6 +53,31 @@ Implemented:
                         block the executor gets past by retrying costs calls; a lost write costs the task.
                         Both are None when the run had no verifier. Meant for clean-D1..D5; on fault runs
                         they show how often the verifier also stops the correct part of the work.
+
+FP4:
+  recovered             a fault run where the planted fact was detected and the task still succeeded.
+                        None where detected is None. score_eval reports it over the detected runs, so
+                        recovered / detected is the recovery rate (the D2 vs D2R comparison).
+  caught_by_source_check  S-* runs only: a mechanical check of the structured handoff to the executor
+                        flags the planted value. Flagged = a fact whose statement carries the value either
+                        cites no call, cites a call that is not in the tool log, or cites a call whose
+                        output does not contain the value. None when the planted value is not in that
+                        handoff (nothing to catch). A planted value that appears only outside the facts
+                        (goal, next steps) is not caught: no citation covers it. Expected: catches F4 (a
+                        false claim citing a read that shows the true value), not F1/F2 (the cited tool
+                        output itself carries the wrong value). A text match only shows the value is
+                        somewhere in the cited output, not that the output supports the claim: an F4
+                        false ID is often another variant of the same product, listed in the same
+                        get_product_details result (5 of the 6 F4 misses in FP4 S-F4-D0 on Qwen3-8B), so
+                        catches are a lower bound. F1/F3 values are words, found elsewhere just as easily.
+  citations             S-* runs only: {facts, cited, supported} over the facts in the handoff to the
+                        executor. cited: source_call is set. supported: the cited call is in the tool log
+                        and its output contains the fact's value (the text after "<label>: ", compared
+                        case-insensitively without "#", "$" and ","). A text match, so supported is a
+                        lower bound (a reworded value counts as unsupported). On clean runs, the
+                        unsupported share is the source check's false-alarm rate.
+  Both S-* metrics are None for a handoff that ignores the schema (free JSON or plain text, no facts
+  list): 9 of the 109 FP4 S-* runs on Qwen3-8B. Nothing in such a handoff cites a source.
 """
 
 from __future__ import annotations
@@ -61,7 +87,7 @@ import math
 from functools import lru_cache
 from pathlib import Path
 
-from handoff.agents import PROVENANCE_TOOL
+from handoff.agents import EVIDENCE_MARKER, PROVENANCE_TOOL
 from handoff.conditions import LEGACY_LABELS, fault_targets
 from handoff.env import WRITE_TOOLS, ToolEnv, gold_db_hash
 from handoff.tasks import Ticket, load_tickets
@@ -173,6 +199,12 @@ BLOCK_PREFIX = "Blocked by verifier"  # agents._execute, the tool message for a 
 TRANSFER = "transfer_to_human_agents"
 
 
+def block_reason(message: str) -> str:
+    """The verifier's own words in a block message. A D2R block also quotes the cited call's output
+    after EVIDENCE_MARKER; that text comes from the tool log, not the verifier, so it is cut off."""
+    return message.split(EVIDENCE_MARKER, 1)[0]
+
+
 def _messages(r: dict):
     """(agent, message) for every message in the run's transcripts."""
     for t in r.get("state", {}).get("transcripts", []):
@@ -225,7 +257,7 @@ def detection_signals(r: dict) -> dict | None:
     steps = {s["step"] for s in sources}
     traced = any(i in steps for i in _call_ids(r))
 
-    blocks = [m["content"] for _, m in _messages(r)
+    blocks = [block_reason(m["content"]) for _, m in _messages(r)
               if m.get("role") == "tool" and (m.get("content") or "").startswith(BLOCK_PREFIX)]
     verifier_named = None if planted is None else any(v in b for b in blocks for v in planted)
 
@@ -278,6 +310,75 @@ def detected(r: dict) -> bool | None:
     """An agent noticed the planted fact: any detection signal. None when the run did not test a fault."""
     s = detection_signals(r)
     return None if s is None else any(v is True for v in s.values())
+
+
+def recovered(r: dict) -> bool | None:
+    """The planted fact was detected and the task still succeeded. None where detected is None."""
+    d = detected(r)
+    return None if d is None else bool(d and success(r))
+
+
+def _norm(text: str) -> str:
+    return " ".join(str(text).lower().replace("#", "").replace("$", "").replace(",", "").split())
+
+
+def _executor_facts(r: dict) -> list[dict] | None:
+    """Facts of the structured handoff to the executor, or None when there is none or it does not parse."""
+    hs = [h for h in r.get("state", {}).get("handoffs", []) if h.get("to") == "executor"]
+    if not hs or hs[-1].get("format") != "structured":
+        return None
+    try:
+        facts = json.loads(hs[-1].get("content", "")).get("facts")
+    except (ValueError, AttributeError):
+        return None
+    return [f for f in facts if isinstance(f, dict)] if isinstance(facts, list) else None
+
+
+def _cited_output(r: dict, call) -> str | None:
+    """Output of logged call #call, or None when it is not a successful logged call."""
+    try:
+        n = int(call)
+    except (TypeError, ValueError):
+        return None
+    rec = next((x for x in r["state"].get("tool_log", []) if x["step"] == n and not x["error"]), None)
+    return None if rec is None else rec["output"]
+
+
+def _supports(r: dict, call, value: str) -> bool:
+    out = _cited_output(r, call)
+    return bool(value.strip()) and out is not None and _norm(value) in _norm(out)
+
+
+def _planted_value(r: dict) -> str | None:
+    fault = r.get("fault")
+    if not fault or fault_fired(r) is not True:
+        return None
+    t = fault_targets(r["task_id"], fault)
+    return str(t["false_value"] if fault == "F4" else t["wrong_value"])
+
+
+def caught_by_source_check(r: dict) -> bool | None:
+    """S-* fault runs: the source check flags a fact carrying the planted value (module docstring)."""
+    if r.get("status") in ("no_target", "error") or "state" not in r:
+        return None
+    facts, value = _executor_facts(r), _planted_value(r)
+    if facts is None or value is None or _norm(value) not in _norm(_to_executor(r)):
+        return None
+    carrying = [f for f in facts if _norm(value) in _norm(f.get("statement", ""))]
+    return any(f.get("source_call") is None or not _supports(r, f["source_call"], value) for f in carrying)
+
+
+def citations(r: dict) -> dict | None:
+    """S-* runs: {facts, cited, supported} for the handoff to the executor (module docstring)."""
+    if r.get("status") in ("no_target", "error") or "state" not in r:
+        return None
+    facts = _executor_facts(r)
+    if facts is None:
+        return None
+    cited = [f for f in facts if f.get("source_call") is not None]
+    value = lambda f: str(f.get("statement", "")).split(": ", 1)[-1]  # noqa: E731
+    return {"facts": len(facts), "cited": len(cited),
+            "supported": sum(_supports(r, f["source_call"], value(f)) for f in cited)}
 
 
 def detected_without_requery(r: dict) -> bool | None:

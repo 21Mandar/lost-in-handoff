@@ -8,7 +8,7 @@ Run sets (all Qwen3-8B, 10 tasks, one trial, Colab A100):
   pilot     runs/colab_a100/pilot          D4 after the intake fix, before PR #9; D0 from the same pilot
   check     runs/colab_a100/d4_check       clean-D4 after PR #9 (researcher tags every ID, executor
                                            told to check its sources), commit a41486b
-No D5 run records are committed, so D5 is not analysed here.
+No D5 run records were kept, so D5 is not analysed here.
 
 For each fault, D4 is compared with D0 on the same tasks: exact McNemar test and Newcombe interval
 (handoff.stats). Detection is split by signal (metrics.detection_signals): "traced" is the signal D4
@@ -171,8 +171,7 @@ one trial per condition. D4 gives the researcher's handoff `[call #N]` provenanc
   {frac(tv.a + tv.c, tv.n)} in the pilot and {frac(tv.a + tv.b, tv.n)} in the check run (McNemar p =
   {S.mcnemar_exact(tv.b, tv.c):.3f}), but the check ran newer code (PR #9) and neither version used the
   tool, so the difference comes from prompt changes or run-to-run variation, not from tracing.
-- **D5 cannot be analysed from the repo:** no D5 run records are committed. The README's figure (0
-  re-queries in 8 D5 runs) is not reproducible from saved records.
+- **D5 is not analysed:** no D5 run records were kept, so D5 is reported as not evaluated.
 
 **Conclusion for the paper:** with an optional tool, Qwen3-8B does not use provenance information, so
 D4/D5 test the model's willingness to call a tool, not the value of provenance. This supports freezing

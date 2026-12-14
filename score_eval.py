@@ -87,6 +87,11 @@ def main() -> None:
                        fault_induced_failure=pct(fi, elig))
             det = [M.detected(r) for r in runs if M.detected(r) is not None]
             row["detected"] = pct(sum(det), len(det))
+            rec = [M.recovered(r) for r in runs if M.recovered(r) is not None]
+            row["recovered"] = pct(sum(rec), sum(det))  # over the detected runs: the recovery rate
+            cbs = [M.caught_by_source_check(r) for r in runs if M.caught_by_source_check(r) is not None]
+            if cbs:  # S-* conditions
+                row["caught_by_source_check"] = pct(sum(cbs), len(cbs))
             dnr = [M.detected_without_requery(r) for r in runs if M.detected_without_requery(r) is not None]
             row["detected_without_requery"] = pct(sum(dnr), len(dnr))
             vbp = [M.verifier_blocked_planted(r) for r in runs if M.verifier_blocked_planted(r) is not None]
@@ -96,16 +101,23 @@ def main() -> None:
             for key in M.SIGNALS:  # each signal over the runs where it applies
                 vals = [s[key] for s in sigs if s[key] is not None]
                 row[key] = pct(sum(vals), len(vals))
+        cit = [x for x in (M.citations(r) for r in runs) if x is not None]
+        if cit:  # S-* conditions: how many facts cite a call, and how many of those the call supports
+            cited = sum(x["cited"] for x in cit)
+            row.update(cited_facts=pct(cited, sum(x["facts"] for x in cit)),
+                       supported_citations=pct(sum(x["supported"] for x in cit), cited))
         rows.append(row)
 
     cols = ["condition", "runs", "errors", "solved", "success", "ci_low", "ci_high", "mean_seconds",
             "mean_tokens", "mean_llm_calls", "mean_tool_calls", "truncated_calls", "verifier_blocks",
-            "recovery_offers", "evidence_missing","correct_writes_blocked", "lost_correct_write", "lookup_runs",
+            "recovery_offers", "evidence_missing", "correct_writes_blocked", "lost_correct_write", "lookup_runs",
             "mean_lookups", "mean_requeries", "tagged_handoffs", "no_target",
             "fault_fired", "passed_on", "wrong_value_write", "fault_induced_failure", "detected",
-            "detected_without_requery", *M.SIGNALS, "verifier_blocked_planted"]
+            "detected_without_requery", *M.SIGNALS, "verifier_blocked_planted", "recovered",
+            "caught_by_source_check", "cited_facts", "supported_citations"]
     fault_cols = ["verifier_blocks", "correct_writes_blocked", "lost_correct_write", "lookup_runs",
-                  "tagged_handoffs", "fault_fired", "passed_on", "wrong_value_write", "fault_induced_failure", "detected"]
+                  "tagged_handoffs", "fault_fired", "passed_on", "wrong_value_write", "fault_induced_failure", "detected", "recovered",
+                  "caught_by_source_check"]
     print(f"{'condition':<14} {'runs':>4} {'err':>3} {'solved':>7} {'95% CI':>13} {'sec':>6} "
           f"{'tokens':>8} {'tools':>5}  fault metrics")
     for r in rows:
