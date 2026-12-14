@@ -24,6 +24,7 @@ database write. Then we test defenses that control what information each check c
 | F1 | Corrupted value in a tool output | D0 | None |
 | F2 | Wrong but valid ID in a tool output | D1 | Verifier with the executor's information (matched) |
 | F3 | Irrelevant field changed (control) | D2 | Verifier with full information |
+| | | D2R | D2, and a rejected write comes back with the logged read the verifier cites (FP4) |
 | F4 | False claim in a handoff (checkpoint fork) | D3 | Executor with full information, no verifier |
 | | | D4 | Provenance tags: trace the logged source |
 | | | D5 | Provenance tags: re-query the source |
@@ -136,7 +137,7 @@ in `conditions.py`, not a code change.
 |---|---|
 | `env.py` | `ToolEnv`: wraps τ²-bench retail tools; access control per agent, call log, fault injection hook |
 | `tasks.py` | Turns τ²-bench tasks into single-shot tickets; excludes tasks that need a confirmation dialogue |
-| `agents.py` | Agent loop (one tool call per turn), the write-gating verifier (D1 matched, D2 full), the provenance tool (D4 trace, D5 re-query) |
+| `agents.py` | Agent loop (one tool call per turn), the write-gating verifier (D1 matched, D2 full, D2R with cited evidence), the provenance tool (D4 trace, D5 re-query) |
 | `topologies.py` | LangGraph graphs: single agent and the intake → researcher → executor pipeline |
 | `handoffs.py` | Handoff formats and the rules for what a handoff must carry |
 | `faults.py` | Fault constructors (F1–F3 in tool outputs; F4 text for the false claim); `build_faults` turns a target from `data/fault_targets.json` into a fault |
@@ -144,7 +145,7 @@ in `conditions.py`, not a code change.
 | `evaluate.py` | Grading by DB hash vs. gold replay, collateral damage, tracing planted values through handoffs and writes |
 | `constraints.py` | Constraint generation from the earlier scope (not used in the current study) |
 | `conditions.py` | Every condition by name (`CONDITIONS`), what each changes, and which are not built yet |
-| `metrics.py` | FP2 metrics from saved records: success (by replay), Wilson 95% interval, fault fired, passed on, wrong-value write, fault-induced failure (vs. the clean run of the same defense), detected (re-query, trace, verifier named, refused), over-blocking, provenance use, cost |
+| `metrics.py` | FP2 metrics from saved records: success (by replay), Wilson 95% interval, fault fired, passed on, wrong-value write, fault-induced failure (vs. the clean run of the same defense), detected (re-query, trace, verifier named, refused), over-blocking, provenance use, cost; FP4: recovered (detected and still solved), caught by source check and citation support (structured S-* handoffs) |
 | `cli.py` | Debugging commands (`list`, `run --show`, `baseline`) |
 
 `tests/` checks the harness, conditions, fault targets and wiring, every defense (D1–D5) and every

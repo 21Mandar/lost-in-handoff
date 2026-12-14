@@ -19,7 +19,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 WORK=${WORK:-/work/hdd/bjff/$USER}
-mkdir -p "$WORK/logs"
+[ "${DRY:-0}" = 1 ] || mkdir -p "$WORK/logs"  # DRY=1 also works off Delta
 LIST="$WORK/logs/fp4_jobs.txt"
 
 MAIN=(single-clean clean-D0 clean-D1 clean-D2 clean-D3
