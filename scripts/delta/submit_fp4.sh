@@ -5,6 +5,7 @@
 #   bash scripts/delta/submit_fp4.sh main 14b        # only some blocks
 #   bash scripts/delta/submit_fp4.sh 32b             # Qwen3-32B (pull it on the login node first)
 #   DRY=1 bash scripts/delta/submit_fp4.sh           # print the sbatch commands, submit nothing
+#   bash scripts/delta/submit_fp4.sh d2r             # four Qwen3-8B D2R jobs
 #
 # Blocks (30 tasks each, data/fp4_tasks.json):
 #   main        Qwen3-8B: single-clean; clean, F1, F2, F4 x D0-D3; F3-D0 (control)       18 jobs
@@ -25,6 +26,7 @@ MAIN=(single-clean clean-D0 clean-D1 clean-D2 clean-D3
       F1-D0 F1-D1 F1-D2 F1-D3 F2-D0 F2-D1 F2-D2 F2-D3 F4-D0 F4-D1 F4-D2 F4-D3 F3-D0)
 STRUCTURED=(S-clean-D0 S-F1-D0 S-F2-D0 S-F4-D0)
 MODEL_BLOCK=(clean-D0 clean-D3 F2-D0 F4-D0 F4-D3)
+D2R=(clean-D2R F1-D2R F2-D2R F4-D2R)
 
 submit() {  # model parallel time condition...
   local model=$1 par=$2 time=$3; shift 3
@@ -41,6 +43,7 @@ BLOCKS=("$@"); [ ${#BLOCKS[@]} -eq 0 ] && BLOCKS=(main structured 14b)
 for b in "${BLOCKS[@]}"; do
   case $b in
     main)       submit qwen3:8b 4 04:00:00 "${MAIN[@]}" ;;
+    d2r)        submit qwen3:8b 4 04:00:00 "${D2R[@]}" ;;
     structured) submit qwen3:8b 4 04:00:00 "${STRUCTURED[@]}" ;;
     14b)        submit qwen3:14b 4 06:00:00 "${MODEL_BLOCK[@]}" ;;
     32b)        submit qwen3:32b 2 10:00:00 "${MODEL_BLOCK[@]}" ;;
