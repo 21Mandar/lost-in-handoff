@@ -8,6 +8,7 @@ enforced across agents, and the verifier can sit in front of write calls.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -63,6 +64,8 @@ class RunConfig:
     verifier: bool = False
     verifier_matched: bool = False
     executor_full_information: bool = False
+    verifier_recovery: bool = False
+    max_recoveries: int = 2
 
     handoff_max_tokens: int = 4096  # cap on structured-handoff extraction (guards runaway JSON)
     request_timeout: float = 600.0  # seconds of silence before an Ollama call raises
@@ -94,6 +97,8 @@ class Usage:
     truncated: int = 0  # calls that hit max_tokens_per_call
     requeries: int = 0  # D5 re-runs of a logged read call (also counted in tool_calls)
     lookups: int = 0  # every get_tool_call_record call, D4 and D5, including failed ones
+    recovery_offers: int = 0
+    evidence_missing: int = 0
 
     def add(self, msg: AIMessage) -> None:
         self.llm_calls += 1
@@ -146,6 +151,12 @@ Approve the proposed action only if it is consistent with (1) the customer's ori
 rule stated in it, and (2) the tool results gathered so far (IDs, prices, statuses must match).
 Reply with exactly one line: either `APPROVE` or `REJECT: <short reason>`."""
 
+VERIFIER_RECOVERY_PROMPT = VERIFIER_PROMPT.replace(
+    "`REJECT: <short reason>`",
+    "`REJECT: <short reason> | EVIDENCE: call #N` (cite the logged read that contradicts the action; "
+    "omit the evidence suffix if no logged read supports the rejection)",
+)
+
 
 # D1: the same prompt as D2 sentence for sentence; only the sources change (the executor's handoff
 # instead of the ticket and the tool results), so D1 vs D2 differs in information, not in instructions.
@@ -169,10 +180,9 @@ def verify(cfg: RunConfig, usage: Usage, original_request: str, env: ToolEnv,
             HumanMessage(f"{handoff}\n\nPROPOSED ACTION: {tool}({json.dumps(args)})"),
         ])
     else:
-        evidence = "\n".join(f"[call #{r.step}] {r.tool}({json.dumps(r.args)}) -> {r.output[:1500]}"
-                             for r in env.log if not r.is_write)
+        evidence = logged_read_evidence(env)
         msg = cfg.llm().invoke([
-            SystemMessage(VERIFIER_PROMPT),
+            SystemMessage(VERIFIER_RECOVERY_PROMPT if cfg.verifier_recovery else VERIFIER_PROMPT),
             HumanMessage(f"ORIGINAL TICKET:\n{original_request}\n\nTOOL RESULTS SO FAR:\n{evidence}\n\n"
                          f"PROPOSED ACTION: {tool}({json.dumps(args)})"),
         ])
@@ -199,6 +209,7 @@ def run_agent(*, name: str, system: str, user: str, tools: list[str], env: ToolE
         llm = llm.bind_tools(schemas)
     msgs: list = [SystemMessage(system), HumanMessage(user)]
     final = ""
+    recovery_offers_by_tool: dict[str, int] = {}
     empty_retries = continuations = 0
     for _ in range(cfg.max_turns_per_agent):
         ai: AIMessage = llm.invoke(msgs)
@@ -219,8 +230,11 @@ def run_agent(*, name: str, system: str, user: str, tools: list[str], env: ToolE
             final = ai.content or ""
             break
         for tc in ai.tool_calls:
-            msgs.append(ToolMessage(_execute(name, tc, tools, env, cfg, usage, original_request, handoff=user),
-                                    tool_call_id=tc["id"]))
+            output = _execute(
+                name, tc, tools, env, cfg, usage, original_request, handoff=user,
+                recovery_offers_by_tool=recovery_offers_by_tool,
+            )
+            msgs.append(ToolMessage(output, tool_call_id=tc["id"]))
     else:
         final = TURN_LIMIT_TEXT
     if wrap_up and (final == TURN_LIMIT_TEXT or not final.strip()):
@@ -235,7 +249,8 @@ def run_agent(*, name: str, system: str, user: str, tools: list[str], env: ToolE
 
 
 def _execute(agent: str, tc: dict, tools: list[str], env: ToolEnv, cfg: RunConfig,
-             usage: Usage, original_request: str, *, handoff: str = "") -> str:
+             usage: Usage, original_request: str, *, handoff: str = "",
+             recovery_offers_by_tool: dict[str, int] | None = None) -> str:
     tool, args = tc["name"], tc["args"] or {}
     if tool == PROVENANCE_TOOL and cfg.provenance:
         usage.lookups += 1
@@ -247,13 +262,43 @@ def _execute(agent: str, tc: dict, tools: list[str], env: ToolEnv, cfg: RunConfi
         return rec.output if rec else f"Error: no tool call #{args.get('call_id')}"
     if usage.tool_calls >= cfg.tool_call_budget:
         return "Error: tool-call budget for this ticket is exhausted. Finish now."
+    recovery_enabled = cfg.verifier_recovery and not cfg.verifier_matched
     if cfg.verifier and env.is_write(tool):
         reason = verify(cfg, usage, original_request, env, tool, args, handoff=handoff)
         if reason is not None:
+            if recovery_enabled:
+                if recovery_offers_by_tool is None:
+                    recovery_offers_by_tool = {}
+                return _recovery_feedback(reason, tool, env, cfg, usage, recovery_offers_by_tool)
             return f"Blocked by verifier: {reason}. Fix the action or explain why it cannot be done."
     usage.tool_calls += 1
     out = env.call(agent, tool, args, tools)
+    if recovery_enabled and recovery_offers_by_tool and not env.log[-1].error:
+        recovery_offers_by_tool.pop(tool, None)
     return f"[call #{env.log[-1].step}] {out}" if cfg.provenance else out
+
+
+def _recovery_feedback(rejection: str, tool: str, env: ToolEnv, cfg: RunConfig,
+                       usage: Usage, offers_by_tool: dict[str, int]) -> str:
+    reason, *citation = re.split(r"\s*\|\s*EVIDENCE\s*:\s*", rejection, maxsplit=1, flags=re.IGNORECASE)
+    blocked = f"Blocked by verifier: {reason.strip() or 'rejected'}."
+    fallback = f"{blocked} Fix the action or explain why it cannot be done."
+    match = re.fullmatch(r"call\s+#([0-9]+)\s*", citation[0], re.IGNORECASE) if citation else None
+    # Compare the logged call number as text so malformed model output never needs integer coercion.
+    call_number = (match[1].lstrip("0") or "0") if match else None
+    record = next((r for r in env.log if str(r.step) == call_number), None) if call_number else None
+    if record is None or record.is_write or env.is_write(record.tool):
+        usage.evidence_missing += 1
+        return fallback
+    # Keep the cap across revised arguments. A successful write resets it for that tool.
+    offers = offers_by_tool.get(tool, 0)
+    if offers >= cfg.max_recoveries:
+        return fallback
+    offers_by_tool[tool] = offers + 1
+    usage.recovery_offers += 1
+    return (f"{blocked} "
+            f"Evidence (call #{record.step}): {record.output}. "
+            "Fix the action using this evidence, or explain why it cannot be done.")
 
 
 def _call_id(value) -> int | None:
