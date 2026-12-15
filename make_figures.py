@@ -12,7 +12,8 @@ matplotlib: uv pip install -e ".[figures]".
 Tables (paper/tables/, each as .tex for the report and .md for reading on GitHub):
   success      success rate with Wilson 95% interval, per condition and model
   propagation  fault conditions: fault fired, passed on, wrong-value write, fault-induced failure,
-               detected (main model)
+               detected, and, when any condition has them, recovered (over detected runs), caught
+               by the source check and supported citations (main model)
   comparisons  paired comparisons: difference, Newcombe 95% interval, McNemar p, Holm-adjusted p
   cost         mean seconds, tokens, LLM calls and tool calls per run, per condition and model
 Figures (paper/figures/, .pdf for the report and .png for review):
@@ -42,10 +43,10 @@ INK, INK2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 SERIES = [(BLUE, "o"), (ORANGE, "s")]  # (color, marker) in fixed order, never cycled
 
 FAULTS = ["clean", "F1", "F2", "F3", "F4"]
-DEFENSES = ["D0", "D1", "D2", "D3", "D4", "D5"]
+DEFENSES = ["D0", "D1", "D2", "D2R", "D3", "D4", "D5"]
 FAMILY_TITLE = {"topology": "Single agent vs pipeline", "fault": "Fault vs its clean run",
                 "defense": "Defense vs D0", "format": "Structured handoff vs free text",
-                "model": "Model"}
+                "recovery": "Recovery (D2R) vs block (D2)", "model": "Model"}
 
 
 # ---------------------------------------------------------------- data
@@ -138,15 +139,30 @@ def table_success(out: Path, summaries: dict[str, dict]) -> None:
                 ["Condition", *models], rows, "l" + "r" * len(models))
 
 
+# FP4 columns (score_eval.py): shown only when some fault condition in the summary has them
+OPTIONAL_PROPAGATION = [("recovered", "Recovered"), ("caught_by_source_check", "Caught by source check"),
+                        ("supported_citations", "Supported citations")]
+PROPAGATION_NOTES = {
+    "recovered": " Recovered: over the detected runs (detected, and the task still solved).",
+    "caught_by_source_check": " Caught by source check: S-* only; a fact carrying the planted value cites "
+                              "no call, or a call whose output does not contain it.",
+    "supported_citations": " Supported citations: S-* only; cited calls whose output contains the "
+                           "fact's value."}
+
+
 def table_propagation(out: Path, model: str, summary: dict[str, dict]) -> None:
     keys = ["fault_fired", "passed_on", "wrong_value_write", "fault_induced_failure", "detected"]
     conds = sorted((c for c, r in summary.items() if r.get("fault_fired")), key=sort_key)
-    rows = [[c, summary[c]["no_target"] or "0", *(frac(summary[c][k]) for k in keys)] for c in conds]
+    extra = [(k, h) for k, h in OPTIONAL_PROPAGATION if any(ratio(summary[c].get(k, "")) for c in conds)]
+    rows = [[c, summary[c]["no_target"] or "0", *(frac(summary[c].get(k, "")) for k in keys),
+             *(frac(summary[c].get(k, "")) for k, _ in extra)] for c in conds]
     write_table(out, "propagation",
                 f"Fault propagation ({model}). Passed on: F1-F3 only (F4 edits the handoff itself). "
-                "Fault-induced failure: among tasks the clean run of the same defense solved.",
+                "Fault-induced failure: among tasks the clean run of the same defense solved."
+                + "".join(PROPAGATION_NOTES[k] for k, _ in extra),
                 ["Condition", "No target", "Fault fired", "Passed on", "Wrong-value write",
-                 "Fault-induced failure", "Detected"], rows, "lrrrrrr")
+                 "Fault-induced failure", "Detected", *(h for _, h in extra)], rows,
+                "lrrrrrr" + "r" * len(extra))
 
 
 def table_comparisons(out: Path, comps: list[dict]) -> None:
@@ -207,7 +223,8 @@ def fig_success_grid(out: Path, model: str, summary: dict[str, dict]) -> None:
                                        c.rpartition("-")[0] == f for c in summary)]
     defenses = [d for d in DEFENSES if any(c.endswith(f"-{d}") and not c.startswith("S-") for c in summary)]
     has_s = any(c.startswith("S-") for c in summary)
-    fig, axes = plt.subplots(1, len(faults), figsize=(1.45 * len(faults) + 0.6, 2.4), sharey=True)
+    panel = max(1.45, 0.34 * len(defenses) + 0.1)  # room for tick labels when D2R adds a column
+    fig, axes = plt.subplots(1, len(faults), figsize=(panel * len(faults) + 0.6, 2.4), sharey=True)
     axes = [axes] if len(faults) == 1 else list(axes)
     for ax, f in zip(axes, faults):
         for i, d in enumerate(defenses):

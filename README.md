@@ -84,7 +84,7 @@ replay, then prints and saves `summary.csv` per condition. All 31 conditions are
 condition marked not built in `conditions.py` would be refused with its owner's name.
 `compare_eval.py` compares conditions task by task (every FP4 condition runs the same tasks): exact
 McNemar test, Newcombe 95% interval for the success-rate difference, Holm adjustment within each
-family (topology, fault, defense, handoff format, model), written to `comparisons.csv`.
+family (topology, fault, defense, handoff format, D2R recovery vs D2, model), written to `comparisons.csv`.
 `make_figures.py` turns `summary.csv` and `comparisons.csv` into the paper's tables (`paper/tables/`,
 LaTeX and Markdown) and figures (`paper/figures/`, PDF and PNG). It rescores nothing, so run
 `score_eval.py` and `compare_eval.py` first. It needs matplotlib: `uv pip install -e ".[figures]"`.

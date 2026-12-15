@@ -13,6 +13,8 @@ Families (Holm is applied within each family of one model folder; the model fami
   fault     each fault condition vs its clean condition (clean_of: same defense and handoff format)
   defense   clean-Dk vs clean-D0, and Fx-Dk vs Fx-D0, for every defense k that was run
   format    S-<x>-D0 (structured with sources) vs <x>-D0 (free text)
+  recovery  <x>-D2R vs <x>-D2: the same verifier, with and without sending a blocked write back
+            with the cited evidence (D2R). The headline comparison for the recovery defense
   model     the same condition in two model folders, later folder vs first
 
 Writes comparisons.csv into the folder (into the folders' common parent when there are several).
@@ -62,7 +64,9 @@ def plan(conds: set[str]) -> list[tuple[str, str, str]]:
                 pairs.append(("defense", c, base))
         if c.startswith("S-") and c[2:] in conds:
             pairs.append(("format", c, c[2:]))
-    order = {"topology": 0, "fault": 1, "defense": 2, "format": 3}
+        if spec.defense.endswith("R") and f"{spec.fault or 'clean'}-{spec.defense[:-1]}" in conds:
+            pairs.append(("recovery", c, f"{spec.fault or 'clean'}-{spec.defense[:-1]}"))
+    order = {"topology": 0, "fault": 1, "defense": 2, "format": 3, "recovery": 4}
     return sorted(pairs, key=lambda p: order[p[0]])  # stable: conditions.py order within a family
 
 

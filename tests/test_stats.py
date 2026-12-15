@@ -49,3 +49,12 @@ def test_plan_pairs_each_condition_with_its_baseline():
         ("defense", "clean-D3", "clean-D0"), ("defense", "F2-D3", "F2-D0"),
         ("format", "S-clean-D0", "clean-D0"), ("format", "S-F2-D0", "F2-D0"),
     }  # F4-D5 has neither clean-D5 nor F4-D0 here, so it is never compared
+
+
+def test_plan_compares_recovery_with_its_blocking_defense():
+    conds = {"clean-D0", "clean-D2", "clean-D2R", "F2-D0", "F2-D2", "F2-D2R", "F4-D2R"}
+    got = plan(conds)
+    assert ("recovery", "clean-D2R", "clean-D2") in got and ("recovery", "F2-D2R", "F2-D2") in got
+    assert ("fault", "F2-D2R", "clean-D2R") in got and ("defense", "F2-D2R", "F2-D0") in got
+    assert not any(x == "F4-D2R" and fam == "recovery" for fam, x, _ in got)  # no F4-D2 run
+    assert [fam for fam, _, _ in got][-2:] == ["recovery", "recovery"]  # recovery family comes last

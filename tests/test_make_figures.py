@@ -12,9 +12,28 @@ FP4 = Path(__file__).resolve().parents[1] / "runs" / "delta" / "fp4"
 
 
 def test_paper_order():
-    conds = ["S-F2-D0", "F4-D1", "clean-D3", "single-clean", "F1-D0", "clean-D0", "S-clean-D0"]
+    conds = ["S-F2-D0", "F4-D1", "clean-D3", "single-clean", "F1-D0", "clean-D0", "S-clean-D0", "F2-D2R",
+             "F2-D3", "F2-D2"]
     assert sorted(conds, key=MF.sort_key) == [
-        "single-clean", "clean-D0", "clean-D3", "F1-D0", "F4-D1", "S-clean-D0", "S-F2-D0"]
+        "single-clean", "clean-D0", "clean-D3", "F1-D0", "F2-D2", "F2-D2R", "F2-D3", "F4-D1",
+        "S-clean-D0", "S-F2-D0"]
+
+
+def _summary_row(cond, **extra):
+    row = {"condition": cond, "no_target": "0", "fault_fired": "30/30", "passed_on": "10/20",
+           "wrong_value_write": "5/30", "fault_induced_failure": "4/10", "detected": "8/30"}
+    return {**row, **extra}
+
+
+def test_propagation_adds_fp4_columns_only_when_present(tmp_path):
+    MF.table_propagation(tmp_path, "m", {"F2-D2": _summary_row("F2-D2")})
+    plain = (tmp_path / "propagation.md").read_text()
+    assert "Recovered" not in plain and "Caught by source check" not in plain
+    MF.table_propagation(tmp_path, "m", {"F2-D2": _summary_row("F2-D2", recovered="3/8"),
+                                         "S-F4-D0": _summary_row("S-F4-D0", caught_by_source_check="12/18")})
+    md = (tmp_path / "propagation.md").read_text()
+    assert "| Recovered | Caught by source check |" in md and "Supported citations" not in md
+    assert "| F2-D2 | 0 | 30/30 (100%) | 10/20 (50%) | 5/30 (17%) | 4/10 (40%) | 8/30 (27%) | 3/8 (38%) | – |" in md
 
 
 def test_ratio_and_frac():
